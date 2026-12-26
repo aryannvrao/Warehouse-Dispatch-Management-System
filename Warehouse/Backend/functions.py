@@ -1,3 +1,5 @@
+import os
+import secrets
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import Integer, String, Float, Column, DateTime, create_engine
@@ -6,13 +8,15 @@ import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
-DB_PATH = Path(__file__).resolve().with_name("warehouse.db")
+DB_PATH = os.getenv("WAREHOUSE_DB") or Path(__file__).resolve().with_name("warehouse.db")
 engine = create_engine(f"sqlite:///{DB_PATH}")
 Base = declarative_base()
 
 ACCESS_TOKEN_EXPIRY = 60
 REFRESH_TOKEN_EXPIRY = 7
-SECRET_KEY = "SECRET67_WAREHOUSE_DISPATCH_JWT_KEY_2026"
+# Signs the login tokens. Set WAREHOUSE_SECRET_KEY to keep people logged in across restarts;
+# without it, a new random key is made each time the server starts.
+SECRET_KEY = os.getenv("WAREHOUSE_SECRET_KEY") or secrets.token_urlsafe(32)
 ALGORITHM = "HS256"
 
 ph = PasswordHasher()
@@ -59,13 +63,11 @@ def init_sample_data():
         session.add_all([b1, b2])
         session.commit()
 
-    if session.query(User).count() == 0:
-        users = [
-            User(username="admin", password=ph.hash("admin123"), role="admin"),
-            User(username="aryan", password=ph.hash("aryan@06"), role="admin"),
-            User(username="staff", password=ph.hash("staff123"), role="staff"),
-        ]
-        session.add_all(users)
+    # The first admin comes from the environment, so no password lives in the code.
+    admin_username = os.getenv("WAREHOUSE_ADMIN_USERNAME")
+    admin_password = os.getenv("WAREHOUSE_ADMIN_PASSWORD")
+    if admin_username and admin_password and not session.query(User).filter_by(username=admin_username).first():
+        session.add(User(username=admin_username, password=ph.hash(admin_password), role="admin"))
         session.commit()
 
     session.close()
@@ -79,12 +81,14 @@ def create_token(username: str, role: str = "staff", token_type: str = "access")
         payload = {
             "username": username,
             "role": role,
+            "type": "access",
             "exp": datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRY),
         }
     else:
         payload = {
             "username": username,
             "role": role,
+            "type": "refresh",
             "exp": datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRY),
         }
     return jwt.encode(payload=payload, key=SECRET_KEY, algorithm=ALGORITHM)
@@ -95,6 +99,8 @@ def verify_token(token: str, token_type: str = "access"):
         return False
     try:
         payload = jwt.decode(jwt=token, key=SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("type") != token_type:
+            return False
         return {
             "username": payload.get("username"),
             "role": payload.get("role", "staff"),
@@ -103,18 +109,18 @@ def verify_token(token: str, token_type: str = "access"):
         return False
 
 
-def register_user(username: str, password: str, role: str = "staff"):
+def register_user(username: str, password: str):
+    """New accounts are always staff. The only admin is the one set in the environment."""
     session = Session(engine)
     user_exists = session.query(User).filter_by(username=username).first()
     if user_exists:
         session.close()
         return False
 
-    valid_role = role if role in ["admin", "staff"] else "staff"
     new_user = User(
         username=username,
         password=ph.hash(password),
-        role=valid_role,
+        role="staff",
     )
     session.add(new_user)
     session.commit()

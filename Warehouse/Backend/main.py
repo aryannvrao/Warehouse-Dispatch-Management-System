@@ -41,15 +41,6 @@ def check_token(token: str = Header(None), required_role: str = None) -> dict:
 class UserRegister(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=4, max_length=100)
-    role: str = Field("staff")
-
-    @field_validator("role")
-    @classmethod
-    def validate_role(cls, v: str) -> str:
-        role = v.lower().strip()
-        if role not in {"admin", "staff"}:
-            raise ValueError("Role must be either 'admin' or 'staff'")
-        return role
 
 
 class LoginRequest(BaseModel):
@@ -173,19 +164,15 @@ def register(user: UserRegister):
     success = functions.register_user(
         username=user.username,
         password=user.password,
-        role=user.role,
     )
     if not success:
         raise HTTPException(status_code=400, detail="Username already exists")
-    return {"message": f"User '{user.username}' registered successfully as {user.role}"}
+    return {"message": f"User '{user.username}' registered successfully as staff"}
 
 
 @app.post("/login", response_model=TokenResponse)
-def login(username: str = None, password: str = None, login_data: LoginRequest = None):
-    user = (login_data.username if login_data else None) or username
-    pwd = (login_data.password if login_data else None) or password
-
-    token_data = functions.login(username=user, password=pwd)
+def login(login_data: LoginRequest):
+    token_data = functions.login(username=login_data.username, password=login_data.password)
     if token_data:
         return token_data
     raise HTTPException(status_code=401, detail="Invalid username or password")
