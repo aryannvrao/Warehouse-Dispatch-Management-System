@@ -95,32 +95,6 @@ function App() {
           />
           <button type="submit">Sign In</button>
         </form>
-
-        <div className="demo-accounts">
-          <p>Demo Accounts:</p>
-          <div className="demo-buttons">
-            <button
-              type="button"
-              className="demo-btn"
-              onClick={() => {
-                setUsername("admin");
-                setPassword("admin123");
-              }}
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              className="demo-btn"
-              onClick={() => {
-                setUsername("staff");
-                setPassword("staff123");
-              }}
-            >
-              Staff
-            </button>
-          </div>
-        </div>
       </div>
     );
   }
